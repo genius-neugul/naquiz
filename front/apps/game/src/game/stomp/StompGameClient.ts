@@ -220,6 +220,7 @@ export class StompGameClient implements GameClient {
 
   // 스무고개 단서·오류 신고는 아직 서버에 없다. 서버 규격이 생기면 채운다.
   pickClue(): void {}
+  openAnswerHint(): void {}
   report(): void {}
 
   // 방 만들기·참가하기 공통: 보낸 뒤 /user/queue/room 응답(또는 에러 큐)을 기다린다.
