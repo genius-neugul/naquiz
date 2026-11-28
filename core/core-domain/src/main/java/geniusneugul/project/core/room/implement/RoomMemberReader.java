@@ -34,7 +34,10 @@ public class RoomMemberReader {
                 .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_JOINED));
     }
 
-    /** 방에 지금 있는 참가자 ID. 방 락 안에서 차례처럼 참가자 목록이 필요할 때 쓴다. 닫히거나 지워진 방이면 비어 있다 */
+    /**
+     * 방에 접속 중인 참가자 ID. 투표 판정, 스무고개 차례처럼 판정 시점의 인원이 필요할 때 방 락 안에서 쓴다.
+     * 방이 닫혀 지워졌으면 비어 있다.
+     */
     public List<Long> readParticipantIds(Long roomId) {
         return roomRepository.findById(roomId)
                 .filter(room -> !room.isClosed())

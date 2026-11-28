@@ -53,10 +53,6 @@ public class Game {
     @OrderBy("roundNo")
     private List<Round> rounds = new ArrayList<>();
 
-    @OneToMany(mappedBy = "game", cascade = CascadeType.ALL, orphanRemoval = true)
-    @OrderBy("roundNo, revealOrder")
-    private List<RevealedHint> revealedHints = new ArrayList<>();
-
     private Game(Long roomId, GameType gameType, int targetScore, LocalDateTime startedAt) {
         this.roomId = roomId;
         this.gameType = gameType;
@@ -83,6 +79,11 @@ public class Game {
 
     public void solveRound(int roundNo, Long solverParticipantId, LocalDateTime now) {
         findRound(roundNo).solve(solverParticipantId, now);
+    }
+
+    /** 스킵 투표가 통과해 정답자 없이 끝났다 */
+    public void skipRound(int roundNo, LocalDateTime now) {
+        findRound(roundNo).skip(now);
     }
 
     /** 승자가 목표 점수에 도달해 끝났다 */
