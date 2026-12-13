@@ -246,6 +246,7 @@ API는 `core/docs/ARCHITECTURE.md`의 레이어 규칙을 따른다. 요청/응�
 | `GAME_NOT_YOUR_TURN` | 차례가 아닌 참가자가 단서를 고르거나 정답 힌트를 연다(고른 단서가 공개되기 전 포함) |
 | `GAME_CLUE_ALREADY_REVEALED` | 그 라운드에서 이미 열린 단서를 다시 고른다 |
 | `GAME_ANSWER_HINT_NOT_OPEN` | 영화 스무고개에서 아직 열리지 않은 단서가 있는데 정답 힌트를 연다 |
+| `GAME_NO_MORE_ANSWER_HINT` | 더 열 정답 힌트가 없다. 스무고개는 더 열 힌트가 없으면 차례가 끝나므로 정상 흐름에서는 오지 않는다 |
 | `GAME_QUESTION_NOT_FOUND` | 그 게임 종류로 출제할 수 있는(승인되고 활성인) 문제가 없다 |
 | `VOTE_INVALID_TYPE` | 투표 종류 코드가 올바르지 않다 |
 | `VOTE_INVALID_TARGET` | 힌트 종류 코드가 올바르지 않거나, 스킵 투표에 대상 힌트가 있거나, 힌트 투표에 대상 힌트가 없다 |
