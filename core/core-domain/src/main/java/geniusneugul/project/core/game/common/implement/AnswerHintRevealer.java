@@ -59,6 +59,14 @@ public class AnswerHintRevealer {
                 .map(this::reveal));
     }
 
+    /** 다음에 열 수 있는 우선순위를 공개하지 않고 미리 본다. 더 열 수 없거나 라운드가 끝났거나 바뀌었으면 비어 있다 */
+    public Optional<AnswerHintPriority> peekNext(Long roomId, Long gameId, int roundNo) {
+        return roomLock.withLock(roomId, () -> answerHintStringRepository.findByRoomId(roomId)
+                .filter(answerHintString -> answerHintString.isFor(gameId, roundNo))
+                .filter(answerHintString -> roundInPlayChecker.isPlaying(roomId, gameId, roundNo))
+                .flatMap(this::nextPriority));
+    }
+
     /**
      * 게임이 끝났거나 방이 닫혀 더 공개할 일이 없다. 지우기만 하므로 락을 잡지 않는다.
      * 닫힌 방의 락을 다시 만들지 않기 위해서다. 지운 뒤 도착한 공개 요청은 공개 상태가 없어 아무것도 하지 않는다.
@@ -80,6 +88,15 @@ public class AnswerHintRevealer {
      * @return 공개한 우선순위. 더 열 수 있는 우선순위가 없으면 빈 값
      */
     private Optional<AnswerHintPriority> revealNextPriority(AnswerHintString answerHintString) {
+        return nextPriority(answerHintString).map(candidate -> {
+            priorityRevealers.get(candidate).reveal(answerHintString);
+            answerHintString.changeCurrent(candidate);
+            return candidate;
+        });
+    }
+
+    // 마지막으로 공개한 우선순위 다음부터 열 수 있는 첫 우선순위. 공개 상태는 바꾸지 않는다.
+    private Optional<AnswerHintPriority> nextPriority(AnswerHintString answerHintString) {
         AnswerHintPriority current = answerHintString.getCurrent();
         AnswerHintPriority candidate = current == null ? AnswerHintPriority.first() : current.next();
         while (!priorityRevealers.get(candidate).canReveal(answerHintString)) {
@@ -88,8 +105,6 @@ public class AnswerHintRevealer {
             }
             candidate = candidate.next();
         }
-        priorityRevealers.get(candidate).reveal(answerHintString);
-        answerHintString.changeCurrent(candidate);
         return Optional.of(candidate);
     }
 

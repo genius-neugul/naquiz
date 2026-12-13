@@ -93,6 +93,7 @@ API는 `core/docs/ARCHITECTURE.md`의 레이어 규칙을 따른다. 요청/응�
 | SEND | `/app/rooms/chat` | `{ "text": "안녕하세요" }` | 들어가 있는 방에 채팅을 보낸다. 앞뒤 공백을 빼고 1~100자. 라운드 진행 중이면 정답 제출을 겸한다(「게임」) |
 | SEND | `/app/games/start` | `{ "gameType": "MOVIE_STILL_CUT", "targetScore": 5 }` | 방장이 게임을 시작한다. `gameType`은 `SONG`, `MOVIE_TWENTY_QUESTIONS`, `MOVIE_STILL_CUT`, `targetScore`는 1~50. 혼자 있어도 시작할 수 있다 |
 | SEND | `/app/games/clues/reveal` | `{ "clueType": "DIRECTOR" }` | 영화 스무고개에서 차례 참가자가 단서 하나를 고른다. 3초 뒤 공개된다. `clueType`은 `AUDIENCE`, `RELEASE_DATE`, `DIRECTOR`, `CAST`, `SYNOPSIS`, `GENRE`, `NATION`, `RATING` |
+| SEND | `/app/games/answer-hints/reveal` | 없음 | 영화 스무고개에서 모든 단서가 열린 뒤 차례 참가자가 다음 우선순위 정답 힌트를 연다 |
 | SEND | `/app/votes/open` | `{ "voteType": "SKIP" }` | 투표를 연다. 연 사람은 자동으로 찬성한다. 같은 라운드에 같은 대상의 투표가 열려 있으면 그 투표에 찬성한 것으로 처리한다. `voteType`은 `HINT`, `SKIP`이고 `HINT`는 `targetHintType`(힌트 종류)이 필요하다. 지금은 `SKIP`만 열 수 있다(「투표」) |
 | SEND | `/app/votes/approve` | `{ "voteType": "SKIP" }` | 열린 투표에 찬성한다. 본문은 투표 열기와 같다. 열린 투표가 없으면(이미 통과했거나 라운드가 끝났으면) 무시한다 |
 | SUBSCRIBE | `/user/queue/room` | 방 상태 | 방 만들기·참가하기 응답. 보낸 연결에만 온다 |
@@ -131,6 +132,7 @@ API는 `core/docs/ARCHITECTURE.md`의 레이어 규칙을 따른다. 요청/응�
 | `TURN_STARTED` | 영화 스무고개에서 새 차례가 시작됐다 | 아래 「영화 스무고개」 |
 | `CLUE_SELECTED` | 영화 스무고개에서 차례 참가자가 단서를 골랐다(내용은 잠시 뒤 공개) | 아래 「영화 스무고개」 |
 | `CLUE_REVEALED` | 영화 스무고개에서 고른 단서를 공개했다 | 아래 「영화 스무고개」 |
+| `ANSWER_HINT_REVEALED` | 영화 스무고개에서 정답 힌트를 공개했다(라운드 시작 때 기본 힌트, 모든 단서가 열린 뒤 차례 참가자) | 아래 「영화 스무고개」 |
 | `VOTE_UPDATED` | 투표가 열렸거나 찬성 현황이 바뀌었다(아직 통과 전) | 아래 「투표」 |
 | `ROUND_SKIPPED` | 스킵 투표가 통과해 라운드가 정답자 없이 끝났다 | 아래 「투표」 |
 
@@ -183,18 +185,22 @@ API는 `core/docs/ARCHITECTURE.md`의 레이어 규칙을 따른다. 요청/응�
 
 ```json
 { "type": "TURN_STARTED", "gameId": 1, "roundNo": 1, "participantId": 2,
-  "deadline": "2026-10-31T21:00:10" }
+  "deadline": "2026-10-31T21:00:10", "passedParticipantId": null }
 { "type": "CLUE_SELECTED", "gameId": 1, "roundNo": 1, "clueType": "DIRECTOR", "participantId": 2,
   "timedOut": false, "revealAt": "2026-10-31T21:00:07" }
 { "type": "CLUE_REVEALED", "gameId": 1, "roundNo": 1, "clueType": "DIRECTOR", "content": "봉준호",
   "revealedById": 2, "order": 1, "total": 8, "revealedAt": "2026-10-31T21:00:07" }
+{ "type": "ANSWER_HINT_REVEALED", "gameId": 1, "roundNo": 1, "priority": "ANSWER_CHOSUNG", "content": "ㄱㅅㅊ",
+  "nextPriority": "ANSWER_PARTIAL", "revealedById": 2, "revealedAt": "2026-10-31T21:02:00" }
 ```
 
-- 영화 스무고개(`MOVIE_TWENTY_QUESTIONS`) 라운드가 열리면 `ROUND_STARTED` 바로 뒤에 첫 `TURN_STARTED`가 온다. 차례 순서는 라운드마다 서버가 무작위로 정한다.
-- 차례 참가자만 `/app/games/clues/reveal`로 단서를 고를 수 있다. 고르면 바로 `CLUE_SELECTED`(내용 없음)가 모두에게 오고, `revealAt`(3초 뒤)에 `CLUE_REVEALED`가 온 다음 다음 차례 `TURN_STARTED`가 온다. 마지막 단서(`order`가 `total`)를 열면 차례는 더 오지 않는다.
+- 영화 스무고개(`MOVIE_TWENTY_QUESTIONS`) 라운드가 열리면 `ROUND_STARTED` 바로 뒤에 기본 힌트 `ANSWER_HINT_REVEALED`(`priority`는 `ANSWER_MASK`, `revealedById`는 `null`)와 첫 `TURN_STARTED`가 차례로 온다. 차례 순서는 라운드마다 서버가 무작위로 정한다.
+- 차례 참가자만 `/app/games/clues/reveal`로 단서를 고를 수 있다. 고르면 바로 `CLUE_SELECTED`(내용 없음)가 모두에게 오고, `revealAt`(3초 뒤)에 `CLUE_REVEALED`가 온 다음 다음 차례 `TURN_STARTED`가 온다. 마지막 단서(`order`가 `total`)를 연 뒤에도 열 정답 힌트가 남았으면 차례가 이어진다.
 - 고른 뒤 공개 전까지는 아무도 고를 수 없고(`GAME_NOT_YOUR_TURN`), 차례 마감(10초)도 일어나지 않는다. 고른 참가자가 나가도 공개한다.
 - 공개 전에 정답자가 나오거나(`ROUND_SOLVED`) 라운드가 스킵되면(`ROUND_SKIPPED`) 그 단서는 공개하지 않는다(`CLUE_REVEALED`가 오지 않는다).
-- `deadline`(차례 시작 10초 뒤)까지 고르지 않으면 서버가 아직 열리지 않은 단서 중 하나를 무작위로 고른다. 이때 `CLUE_SELECTED`의 `timedOut`이 `true`이고 `participantId`는 그 차례 참가자다. 그 뒤는 직접 고를 때와 같다(`revealAt`에 `CLUE_REVEALED`, 다음 `TURN_STARTED`).
+- 단서가 남은 차례에 `deadline`(차례 시작 10초 뒤)까지 고르지 않으면 서버가 아직 열리지 않은 단서 중 하나를 무작위로 고른다. 이때 `CLUE_SELECTED`의 `timedOut`이 `true`이고 `participantId`는 그 차례 참가자다. 그 뒤는 직접 고를 때와 같다(`revealAt`에 `CLUE_REVEALED`, 다음 `TURN_STARTED`).
+- 모든 단서가 열린 뒤 차례 참가자는 `/app/games/answer-hints/reveal`로 다음 우선순위 정답 힌트를 연다(3초 대기 없이 바로). `ANSWER_HINT_REVEALED`가 온 다음 다음 차례 `TURN_STARTED`가 온다. 공개 내용·우선순위는 `docs/DOMAIN.md` 「정답 힌트 공개 우선순위」를 따르고, `content`는 지금까지 공개한 정답 힌트 전체다. `nextPriority`는 다음에 열 수 있는 우선순위이고, `null`이면 더 열 힌트가 없어 차례가 더 오지 않는다.
+- 정답 힌트 차례에 `deadline`까지 열지 않으면 다음 차례로 넘어가고, 새 `TURN_STARTED`의 `passedParticipantId`가 넘긴 참가자다. 그 외에는 `null`이다.
 - 차례 참가자가 나가면 바로 다음 차례 `TURN_STARTED`가 온다. 나간 참가자의 차례는 건너뛴다.
 - 단서 공개 내용: 관객 수는 1만 명 이상이면 `약 1,031만 명`(만 명 단위 반올림), 미만이면 `9,999명`, 없으면 `집계 X`. 개봉일은 `YYYY-MM-DD`, 감독·장르·제작 나라는 `, `로 잇고, 출연자는 앞 5명이다. 시놉시스는 정답·보조 정답을 `○○○`로 가리고, 없으면 `정보 없음`이다.
 - 정답자가 나오거나(`ROUND_SOLVED`) 라운드가 스킵되면(`ROUND_SKIPPED`) 그 라운드의 차례는 더 오지 않는다. 라운드가 끝난 뒤나 스무고개가 아닌 게임에서 보낸 단서 열기는 무시한다.
@@ -237,8 +243,9 @@ API는 `core/docs/ARCHITECTURE.md`의 레이어 규칙을 따른다. 요청/응�
 | `GAME_NOT_HOST` | 방장이 아닌 참가자가 게임을 시작한다 |
 | `GAME_ALREADY_PLAYING` | 이미 게임이 진행 중인 방에서 게임을 시작한다 |
 | `GAME_INVALID_CLUE_TYPE` | 단서 종류 코드가 올바르지 않다 |
-| `GAME_NOT_YOUR_TURN` | 차례가 아닌 참가자가 단서를 고른다(고른 단서가 공개되기 전 포함) |
+| `GAME_NOT_YOUR_TURN` | 차례가 아닌 참가자가 단서를 고르거나 정답 힌트를 연다(고른 단서가 공개되기 전 포함) |
 | `GAME_CLUE_ALREADY_REVEALED` | 그 라운드에서 이미 열린 단서를 다시 고른다 |
+| `GAME_ANSWER_HINT_NOT_OPEN` | 영화 스무고개에서 아직 열리지 않은 단서가 있는데 정답 힌트를 연다 |
 | `GAME_QUESTION_NOT_FOUND` | 그 게임 종류로 출제할 수 있는(승인되고 활성인) 문제가 없다 |
 | `VOTE_INVALID_TYPE` | 투표 종류 코드가 올바르지 않다 |
 | `VOTE_INVALID_TARGET` | 힌트 종류 코드가 올바르지 않거나, 스킵 투표에 대상 힌트가 있거나, 힌트 투표에 대상 힌트가 없다 |

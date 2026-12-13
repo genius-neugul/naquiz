@@ -30,13 +30,14 @@ public class TwentyQuestionsService {
     private final ClueRecorder clueRecorder;
 
     /**
-     * 라운드 문제의 영화로 단서를 만들고 첫 차례를 준다. 라운드가 이미 끝났으면 비어 있다
+     * 라운드 문제의 영화로 단서를 만들고, 기본 정답 힌트를 연 뒤 첫 차례를 준다. 라운드가 이미 끝났으면 비어 있다
      */
     @Transactional(readOnly = true)
-    public Optional<TurnStartResult> startBoard(Long roomId, Long gameId, int roundNo, Long questionId) {
+    public Optional<BoardStartResult> startBoard(Long roomId, Long gameId, int roundNo, Long questionId) {
         Question question = questionReader.read(questionId);
         ClueContents contents = ClueContents.of(movieReader.read(question.getContentId()), question.toAnswer());
-        return clueTurnKeeper.startBoard(roomId, gameId, roundNo, contents).map(TurnStartResult::from);
+        return clueTurnKeeper.startBoard(roomId, gameId, roundNo, contents, question.getAnswer())
+                .map(BoardStartResult::from);
     }
 
     /**
@@ -75,6 +76,25 @@ public class TwentyQuestionsService {
                             select.roomId(), select.gameId(), select.roundNo(), select.clueType(), select.participantId());
                     return ClueSelectResult.from(select);
                 });
+    }
+
+    /**
+     * 모든 단서가 열린 뒤 차례 참가자가 다음 우선순위 정답 힌트를 연다. 진행 중인 스무고개 라운드가 없으면 비어 있다
+     */
+    public Optional<AnswerHintOpenResult> openAnswerHint(String participantToken) {
+        return clueTurnKeeper.openAnswerHint(participantToken)
+                .map(open -> {
+                    log.info("[TwentyQuestionsService.openAnswerHint] Answer hint revealed. roomId={}, gameId={}, roundNo={}, priority={}, participantId={}",
+                            open.roomId(), open.gameId(), open.roundNo(), open.priority(), open.participantId());
+                    return AnswerHintOpenResult.from(open);
+                });
+    }
+
+    /**
+     * 정답 힌트 차례 참가자가 시간 안에 열지 않아 다음 차례로 넘긴다. 단서가 남은 차례거나 그 차례가 이미 지나갔으면 비어 있다
+     */
+    public Optional<TurnStartResult> passOnTimeout(Long roomId, Long gameId, int roundNo, int turnNo) {
+        return clueTurnKeeper.passOnTimeout(roomId, gameId, roundNo, turnNo).map(TurnStartResult::from);
     }
 
     /**

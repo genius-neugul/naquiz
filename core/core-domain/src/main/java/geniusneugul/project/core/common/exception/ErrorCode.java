@@ -39,6 +39,7 @@ public enum ErrorCode {
     GAME_INVALID_CLUE_TYPE(HttpStatus.BAD_REQUEST, "단서 종류가 올바르지 않습니다."),
     GAME_NOT_YOUR_TURN(HttpStatus.FORBIDDEN, "단서를 열 차례가 아닙니다."),
     GAME_CLUE_ALREADY_REVEALED(HttpStatus.CONFLICT, "이미 열린 단서입니다."),
+    GAME_ANSWER_HINT_NOT_OPEN(HttpStatus.CONFLICT, "모든 단서가 열린 뒤에 정답 힌트를 열 수 있습니다."),
 
     // game - 불변식 위반. 응답에는 쓰지 않고 IllegalStateException·IllegalArgumentException 메시지로만 쓴다(docs/EXCEPTION.md 「불변식 위반」)
     GAME_ROUND_NOT_FOUND(HttpStatus.INTERNAL_SERVER_ERROR, "라운드가 없습니다."),

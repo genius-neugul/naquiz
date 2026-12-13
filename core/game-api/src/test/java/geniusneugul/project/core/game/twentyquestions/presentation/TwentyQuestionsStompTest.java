@@ -64,7 +64,7 @@ class TwentyQuestionsStompTest extends WebSocketTestSupport {
         events = subscribe(host, "/topic/rooms/" + created.get("roomId"));
     }
 
-    @DisplayName("라운드가 열리면 첫 차례가 오고, 시간 안에 고르지 않으면 서버가 단서를 무작위로 골라 공개한 뒤 다음 차례가 온다.")
+    @DisplayName("라운드가 열리면 기본 정답 힌트와 첫 차례가 오고, 시간 안에 고르지 않으면 서버가 단서를 무작위로 골라 공개한 뒤 다음 차례가 온다.")
     @Test
     void turn_timedOut() {
         // when
@@ -72,6 +72,9 @@ class TwentyQuestionsStompTest extends WebSocketTestSupport {
 
         // then
         awaitEvent("ROUND_STARTED");
+        Map<String, Object> baseHint = awaitMessage(events);
+        assertThat(baseHint).containsEntry("type", "ANSWER_HINT_REVEALED").containsEntry("priority", "ANSWER_MASK")
+                .containsEntry("revealedById", null);
         Map<String, Object> first = awaitMessage(events);
         assertThat(first).containsEntry("type", "TURN_STARTED").containsEntry("participantId", hostId);
         assertThat(first.get("deadline")).isNotNull();
@@ -160,7 +163,29 @@ class TwentyQuestionsStompTest extends WebSocketTestSupport {
         awaitEvent("ROUND_SOLVED");
         List<Map<String, Object>> untilNextRound = collectUntil("ROUND_STARTED");
         assertThat(untilNextRound).extracting(event -> event.get("type")).doesNotContain("TURN_STARTED");
-        assertThat(awaitMessage(events)).containsEntry("type", "TURN_STARTED").containsEntry("roundNo", 2);
+        assertThat(awaitEvent("TURN_STARTED")).containsEntry("roundNo", 2);
+    }
+
+    @DisplayName("모든 단서가 열린 뒤에도 차례가 이어지고, 차례 참가자가 다음 우선순위 정답 힌트를 열면 모두에게 공개된 뒤 다음 차례가 온다.")
+    @Test
+    void openAnswerHint() {
+        // given
+        host.send("/app/games/start", Map.of("gameType", GAME_TYPE, "targetScore", 3));
+        for (String clueType : List.of("AUDIENCE", "RELEASE_DATE", "DIRECTOR", "CAST", "SYNOPSIS", "GENRE", "NATION", "RATING")) {
+            awaitEvent("TURN_STARTED");
+            host.send("/app/games/clues/reveal", Map.of("clueType", clueType));
+            awaitEvent("CLUE_REVEALED");
+        }
+        assertThat(awaitMessage(events)).containsEntry("type", "TURN_STARTED").containsEntry("participantId", hostId);
+
+        // when
+        host.send("/app/games/answer-hints/reveal", Map.of());
+
+        // then
+        Map<String, Object> hint = awaitMessage(events);
+        assertThat(hint).containsEntry("type", "ANSWER_HINT_REVEALED").containsEntry("priority", "ANSWER_CHOSUNG")
+                .containsEntry("content", "ㄱㅅㅊ").containsEntry("revealedById", hostId);
+        assertThat(awaitMessage(events)).containsEntry("type", "TURN_STARTED");
     }
 
     private int countRevealedClues() {

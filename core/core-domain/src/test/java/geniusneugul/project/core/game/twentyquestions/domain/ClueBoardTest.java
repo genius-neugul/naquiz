@@ -27,10 +27,10 @@ class ClueBoardTest {
         ClueBoard board = board();
 
         // when & then
-        assertThat(board.nextTurn(ALL)).contains(3L);
-        assertThat(board.nextTurn(ALL)).contains(1L);
-        assertThat(board.nextTurn(ALL)).contains(2L);
-        assertThat(board.nextTurn(ALL)).contains(3L);
+        assertThat(board.nextTurn(ALL, false)).contains(3L);
+        assertThat(board.nextTurn(ALL, false)).contains(1L);
+        assertThat(board.nextTurn(ALL, false)).contains(2L);
+        assertThat(board.nextTurn(ALL, false)).contains(3L);
         assertThat(board.getTurnNo()).isEqualTo(4);
     }
 
@@ -39,10 +39,10 @@ class ClueBoardTest {
     void nextTurn_skipsLeft() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
 
         // when & then
-        assertThat(board.nextTurn(List.of(2L, 3L))).contains(2L);
+        assertThat(board.nextTurn(List.of(2L, 3L), false)).contains(2L);
     }
 
     @DisplayName("차례 참가자가 단서를 고르면 차례가 비고, 공개 전까지는 열린 단서가 아니다.")
@@ -50,7 +50,7 @@ class ClueBoardTest {
     void select() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
 
         // when
         board.select(3L, ClueType.DIRECTOR);
@@ -66,7 +66,7 @@ class ClueBoardTest {
     void revealSelected() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
         board.select(3L, ClueType.DIRECTOR);
 
         // when & then
@@ -80,7 +80,7 @@ class ClueBoardTest {
     void revealSelected_nothingSelected() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
 
         // when & then
         assertThat(board.revealSelected()).isEmpty();
@@ -91,7 +91,7 @@ class ClueBoardTest {
     void select_afterSelected() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
         board.select(3L, ClueType.DIRECTOR);
 
         // when & then
@@ -105,7 +105,7 @@ class ClueBoardTest {
     void reveal_notYourTurn() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
 
         // when & then
         assertThatThrownBy(() -> board.select(1L, ClueType.DIRECTOR))
@@ -118,10 +118,10 @@ class ClueBoardTest {
     void reveal_alreadyRevealed() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
         board.select(3L, ClueType.DIRECTOR);
         board.revealSelected();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
 
         // when & then
         assertThatThrownBy(() -> board.select(1L, ClueType.DIRECTOR))
@@ -129,20 +129,41 @@ class ClueBoardTest {
                 .hasMessage(ErrorCode.GAME_CLUE_ALREADY_REVEALED.getMessage());
     }
 
-    @DisplayName("단서를 모두 열면 더 차례를 주지 않는다.")
+    @DisplayName("단서를 모두 열었고 열 정답 힌트도 없으면 더 차례를 주지 않는다.")
     @Test
     void nextTurn_allRevealed() {
         // given
-        ClueBoard board = board();
-        for (ClueType clueType : ClueType.values()) {
-            Long holder = board.nextTurn(ALL).orElseThrow();
-            board.select(holder, clueType);
-            board.revealSelected();
-        }
+        ClueBoard board = allRevealedBoard();
 
         // when & then
-        assertThat(board.allRevealed()).isTrue();
-        assertThat(board.nextTurn(ALL)).isEmpty();
+        assertThat(board.nextTurn(ALL, false)).isEmpty();
+    }
+
+    @DisplayName("단서를 모두 열어도 열 정답 힌트가 남았으면 차례가 이어지고, 차례 참가자가 정답 힌트를 열면 차례가 빈다.")
+    @Test
+    void nextTurn_allRevealed_answerHintLeft() {
+        // given
+        ClueBoard board = allRevealedBoard();
+
+        // when
+        Long holder = board.nextTurn(ALL, true).orElseThrow();
+        board.openAnswerHint(holder);
+
+        // then
+        assertThat(board.getTurnHolderId()).isNull();
+    }
+
+    @DisplayName("단서가 남았으면 차례 참가자도 정답 힌트를 열 수 없다.")
+    @Test
+    void openAnswerHint_cluesLeft() {
+        // given
+        ClueBoard board = board();
+        Long holder = board.nextTurn(ALL, true).orElseThrow();
+
+        // when & then
+        assertThatThrownBy(() -> board.openAnswerHint(holder))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage(ErrorCode.GAME_ANSWER_HINT_NOT_OPEN.getMessage());
     }
 
     @DisplayName("시간이 지나 대신 고를 때는 아직 열리지 않은 단서만 고르고, 그 차례 참가자가 고른 것으로 남는다.")
@@ -152,11 +173,11 @@ class ClueBoardTest {
         ClueBoard board = board();
         ClueType[] clueTypes = ClueType.values();
         for (int i = 0; i < clueTypes.length - 1; i++) {
-            Long holder = board.nextTurn(ALL).orElseThrow();
+            Long holder = board.nextTurn(ALL, false).orElseThrow();
             board.select(holder, clueTypes[i]);
             board.revealSelected();
         }
-        Long holder = board.nextTurn(ALL).orElseThrow();
+        Long holder = board.nextTurn(ALL, false).orElseThrow();
 
         // when
         ClueType selected = board.selectAtRandom(new Random());
@@ -172,9 +193,9 @@ class ClueBoardTest {
     void isCurrentTurn() {
         // given
         ClueBoard board = board();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
         int first = board.getTurnNo();
-        board.nextTurn(ALL);
+        board.nextTurn(ALL, false);
 
         // when & then
         assertThat(board.isCurrentTurn(first)).isFalse();
@@ -183,5 +204,15 @@ class ClueBoardTest {
 
     private ClueBoard board() {
         return new ClueBoard(1L, 10L, 1, TURN_ORDER, CONTENTS);
+    }
+
+    private ClueBoard allRevealedBoard() {
+        ClueBoard board = board();
+        for (ClueType clueType : ClueType.values()) {
+            Long holder = board.nextTurn(ALL, false).orElseThrow();
+            board.select(holder, clueType);
+            board.revealSelected();
+        }
+        return board;
     }
 }

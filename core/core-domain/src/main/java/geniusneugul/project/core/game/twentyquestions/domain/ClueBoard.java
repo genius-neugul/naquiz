@@ -16,6 +16,7 @@ import lombok.Getter;
 /**
  * 영화 스무고개 한 라운드의 차례와 단서 공개 상태(docs/DOMAIN.md 3-2). 차례 참가자가 아직 열리지 않은 단서 하나를 고르면
  * 잠시 뒤(3초) 공개하고, 정해진 시간 안에 고르지 않으면 남은 단서 중 하나를 무작위로 대신 고른다. 나간 참가자의 차례는 건너뛴다.
+ * 모든 단서가 열린 뒤에는 차례 참가자가 다음 우선순위 정답 힌트를 열고, 시간 안에 열지 않으면 다음 차례로 넘어간다.
  * 진행 중에만 쓰므로 메모리에 둔다. 스스로 동기화하지 않으므로 방 락 안에서만 읽고 바꾼다.
  */
 @Getter
@@ -30,7 +31,7 @@ public class ClueBoard {
     private int turnOrderIndex = -1;
     /** 차례가 바뀔 때마다 1씩 는다. 늦게 도착한 차례 마감 타이머가 이미 지나간 차례에 단서를 고르지 않게 확인한다 */
     private int turnNo;
-    /** 지금 차례 참가자. 단서를 모두 열었거나 차례를 줄 참가자가 없으면 비어 있다 */
+    /** 지금 차례 참가자. 단서·정답 힌트를 더 열 수 없거나 차례를 줄 참가자가 없으면 비어 있다 */
     private Long turnHolderId;
     /** 골랐지만 아직 공개하지 않은 단서. 고른 뒤 공개까지는 차례가 비어 아무도 고를 수 없다 */
     private ClueType selectedClue;
@@ -47,11 +48,12 @@ public class ClueBoard {
 
     /**
      * 순서상 다음 참가자에게 차례를 준다. 지금 방에 없는(나간) 참가자는 건너뛴다.
-     * 단서를 모두 열었거나 남은 참가자가 없으면 차례를 비우고 빈 값을 돌려준다.
+     * 단서를 모두 열었으면 그 뒤 차례에는 정답 힌트를 연다. 단서를 모두 열었는데 열 정답 힌트도 없거나(answerHintLeft가 false)
+     * 남은 참가자가 없으면 차례를 비우고 빈 값을 돌려준다.
      */
-    public Optional<Long> nextTurn(Collection<Long> presentIds) {
+    public Optional<Long> nextTurn(Collection<Long> presentIds, boolean answerHintLeft) {
         turnHolderId = null;
-        if (allRevealed()) {
+        if (allRevealed() && !answerHintLeft) {
             return Optional.empty();
         }
         for (int step = 1; step <= turnOrder.size(); step++) {
@@ -91,6 +93,20 @@ public class ClueBoard {
         ClueType clueType = unrevealed.get(random.nextInt(unrevealed.size()));
         select(turnHolderId, clueType);
         return clueType;
+    }
+
+    /**
+     * 모든 단서가 열린 뒤 차례 참가자가 다음 우선순위 정답 힌트를 연다. 공개 내용은 정답 힌트 문자열(AnswerHintString)이 정하고,
+     * 여기서는 차례와 공개 조건만 확인한다. 연 뒤에는 차례가 비고, 다음 차례는 nextTurn으로 준다.
+     */
+    public void openAnswerHint(Long participantId) {
+        if (!isTurnHolder(participantId)) {
+            throw new BusinessException(ErrorCode.GAME_NOT_YOUR_TURN, Map.of("participantId", participantId));
+        }
+        if (!allRevealed()) {
+            throw new BusinessException(ErrorCode.GAME_ANSWER_HINT_NOT_OPEN, Map.of("revealedClueCount", revealed.size()));
+        }
+        turnHolderId = null;
     }
 
     /** 고른 단서를 공개한다. 고른 단서가 없으면 비어 있다. 다음 차례는 nextTurn으로 준다 */

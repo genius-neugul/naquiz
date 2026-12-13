@@ -5,9 +5,11 @@ import geniusneugul.project.core.game.common.presentation.CountdownKind;
 import geniusneugul.project.core.game.common.presentation.CountdownTimer;
 import geniusneugul.project.core.game.common.presentation.RoundStartedHandler;
 import geniusneugul.project.core.game.common.presentation.StartedRound;
+import geniusneugul.project.core.game.twentyquestions.presentation.dto.AnswerHintRevealedResponse;
 import geniusneugul.project.core.game.twentyquestions.presentation.dto.ClueRevealedResponse;
 import geniusneugul.project.core.game.twentyquestions.presentation.dto.ClueSelectedResponse;
 import geniusneugul.project.core.game.twentyquestions.presentation.dto.TurnStartedResponse;
+import geniusneugul.project.core.game.twentyquestions.service.AnswerHintOpenResult;
 import geniusneugul.project.core.game.twentyquestions.service.ClueRevealResult;
 import geniusneugul.project.core.game.twentyquestions.service.ClueSelectResult;
 import geniusneugul.project.core.game.twentyquestions.service.TurnStartResult;
@@ -18,7 +20,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 영화 스무고개 라운드가 열리면 첫 차례를 알리고, 차례마다 서버 카운트다운(10초)을 건다. 시간이 지나면 남은 단서 중 하나를 무작위로 대신 고른다.
+ * 영화 스무고개 라운드가 열리면 기본 정답 힌트와 첫 차례를 알리고, 차례마다 서버 카운트다운(10초)을 건다.
+ * 시간이 지나면 남은 단서 중 하나를 무작위로 대신 고르고, 모든 단서가 열린 뒤(정답 힌트 차례)라면 다음 차례로 넘긴다.
  * 단서를 고르면 고른 칸만 알리고 카운트다운(3초) 뒤 공개한 다음 차례를 준다.
  * 정답이 나오면 공통 흐름이 그 방의 카운트다운을 취소하고, 늦게 도착한 차례 마감·공개는 서비스가 차례·라운드를 다시 확인해 막는다.
  */
@@ -51,7 +54,14 @@ public class TwentyQuestionsRoundHandler implements RoundStartedHandler {
     @Override
     public void onRoundStarted(StartedRound round) {
         twentyQuestionsService.startBoard(round.roomId(), round.gameId(), round.roundNo(), round.questionId())
-                .ifPresent(this::startTurn);
+                .ifPresent(start -> {
+                    if (start.baseHint() != null) {
+                        sendAnswerHint(start.baseHint());
+                    }
+                    if (start.firstTurn() != null) {
+                        startTurn(start.firstTurn());
+                    }
+                });
     }
 
     @Override
@@ -82,13 +92,28 @@ public class TwentyQuestionsRoundHandler implements RoundStartedHandler {
     /** 차례를 알리고 차례 마감 카운트다운을 건다. 같은 방의 이전 차례 카운트다운은 취소된다 */
     void startTurn(TurnStartResult turn) {
         Countdown countdown = countdownTimer.start(turn.roomId(), CountdownKind.TURN, turnDuration,
-                () -> selectOnTimeout(turn));
+                () -> onTurnTimeout(turn));
         messagingTemplate.convertAndSend(topic(turn.roomId()), TurnStartedResponse.of(turn, countdown.deadline()));
     }
 
-    private void selectOnTimeout(TurnStartResult turn) {
+    /** 정답 힌트 공개를 알리고, 이어서 시작한 차례가 있으면 알린다 */
+    void showAnswerHint(AnswerHintOpenResult open) {
+        sendAnswerHint(open);
+        if (open.nextTurn() != null) {
+            startTurn(open.nextTurn());
+        }
+    }
+
+    // 단서가 남은 차례면 무작위로 대신 고르고, 정답 힌트 차례면 다음 차례로 넘긴다.
+    private void onTurnTimeout(TurnStartResult turn) {
         twentyQuestionsService.selectOnTimeout(turn.roomId(), turn.gameId(), turn.roundNo(), turn.turnNo())
-                .ifPresent(this::showSelect);
+                .ifPresentOrElse(this::showSelect,
+                        () -> twentyQuestionsService.passOnTimeout(turn.roomId(), turn.gameId(), turn.roundNo(), turn.turnNo())
+                                .ifPresent(this::startTurn));
+    }
+
+    private void sendAnswerHint(AnswerHintOpenResult open) {
+        messagingTemplate.convertAndSend(topic(open.roomId()), AnswerHintRevealedResponse.from(open));
     }
 
     private String topic(Long roomId) {
