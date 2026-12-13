@@ -66,7 +66,7 @@ front/
 - 두 앱이 함께 쓰는 코드는 앱에 복사하지 않고 `packages/ui`(시각 요소) 또는 `packages/shared`(타입·상수·순수 함수)에 둔다. 앱끼리 서로 import하지 않는다.
 - 색·반경·간격·폰트는 `packages/ui/src/tokens.css`의 CSS 변수만 쓴다. 색을 하드코딩하지 않는다. 다크 모드는 토큰 재정의로만 처리한다.
 - 스타일은 컴포넌트 옆 `*.module.css`에 둔다. inline style은 진행률 width처럼 런타임에 계산되는 값에만 쓴다.
-- 게임 상태는 `GameClient` 인터페이스로만 읽고 바꾼다. 컴포넌트에서 게임 타이머·봇 로직을 돌리지 않는다(남은 시간 표시용 `useNow`는 예외). 서버 카운트다운(스틸컷 교체, 스무고개 차례 등)은 서버가 보낸 마감 시각으로 `Countdown`/`useCountdown`을 써서 그린다. 서버가 생기면 게임 상태의 단일 진실 원천은 서버이고(`../core/CLAUDE.md`), 프론트는 표시만 한다. Mock 구현은 서버가 붙을 때까지의 임시 구현이다.
+- 게임 상태는 `GameClient` 인터페이스로만 읽고 바꾼다. 컴포넌트에서 게임 타이머·봇 로직을 돌리지 않는다(남은 시간 표시용 `useNow`는 예외). 서버 카운트다운(스틸컷 교체, 스무고개 차례 등)은 서버가 보낸 마감 시각으로 `Countdown`/`useCountdown`을 써서 그린다. 게임 상태의 단일 진실 원천은 서버이고(`../core/CLAUDE.md`), 프론트는 표시만 한다. `MockGameClient`는 서버에 아직 없는 기능을 대신하는 임시 구현이다.
 - 열거형 값(게임 종류, 힌트·단서 종류, 신고 유형·상태)은 `../docs/DOMAIN.md`의 코드명(`SONG`, `ANSWER_MASK` 등)을 그대로 쓴다.
 - `packages/shared`의 정답 판정·마스킹·투표 함수는 `../docs/DOMAIN.md` 규칙을 따른다. 규칙을 바꾸면 테스트도 함께 바꾼다.
 - 실제 `<button>`, `<label>`+`<input>`을 쓰고, 아이콘만 있는 버튼에는 `aria-label`을 단다. 아이콘은 `@naquiz/ui`의 `Icon`(인라인 stroke SVG)을 쓰고 이모지는 쓰지 않는다.

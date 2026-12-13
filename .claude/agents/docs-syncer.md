@@ -33,6 +33,6 @@ color: yellow
 문서 동기화 결과
 - 수정: initial_crawler/README.md — make_final.py 에 --dry-run 옵션 추가
 - 불일치(확인 필요): DOMAIN.md 는 "3명 이상 과반"인데 VoteService 는 ">= 50%"로 구현
-- 제안: WebSocket destination 이 생겼으니 docs/API.md 를 만들면 좋겠음
+- 제안: admin-api에 REST 엔드포인트가 생겼으니 docs/API.md 에 절을 추가하면 좋겠음
 - 영향 없음: (변경이 문서와 무관하면 이 한 줄)
 ```
