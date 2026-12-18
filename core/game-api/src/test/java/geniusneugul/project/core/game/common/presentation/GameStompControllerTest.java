@@ -14,8 +14,8 @@ import org.springframework.messaging.simp.stomp.StompSession;
 
 class GameStompControllerTest extends WebSocketTestSupport {
 
-    /** 공통 흐름만 보려고 게임별 이벤트(스틸컷 등)가 없는 게임 종류를 쓴다 */
-    private static final String GAME_TYPE = "MOVIE_TWENTY_QUESTIONS";
+    /** 공통 흐름만 보려고 게임별 이벤트(스틸컷, 스무고개 차례 등)가 없는 게임 종류를 쓴다 */
+    private static final String GAME_TYPE = "SONG";
     private static final String ANSWER = "기생충";
 
     @Autowired

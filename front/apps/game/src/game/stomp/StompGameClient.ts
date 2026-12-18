@@ -1,5 +1,5 @@
 import { Client, type IMessage } from "@stomp/stompjs";
-import { HINT_LABEL, TARGET_SCORE_MAX, TARGET_SCORE_MIN, type GameType, type HintType } from "@naquiz/shared";
+import { ANSWER_HINT_PRIORITY_LABEL, CLUES, HINT_LABEL, TARGET_SCORE_MAX, TARGET_SCORE_MIN, type AnswerHintPriority, type ClueType, type GameType, type HintType } from "@naquiz/shared";
 import type { GameClient } from "../GameClient";
 import { displayName } from "../selectors";
 import type { ChatMessage, Participant, ParticipantRole, RoomState, RoomStatus, Round, RoundLog, Vote, VoteType } from "../types";
@@ -30,6 +30,10 @@ type RoomEvent =
   | RoundSolvedResponse
   | GameFinishedResponse
   | StillCutRevealedResponse
+  | TurnStartedResponse
+  | ClueSelectedResponse
+  | ClueRevealedResponse
+  | AnswerHintRevealedResponse
   | VoteUpdatedResponse
   | RoundSkippedResponse;
 
@@ -103,6 +107,54 @@ interface StillCutRevealedResponse {
   imageUrl: string;
   revealedAt: string;
   nextAt: string | null;
+}
+
+/** 영화 스무고개 차례. deadline까지 고르지 않으면 서버가 남은 단서 중 하나를 무작위로 고른다(CLUE_SELECTED, timedOut) */
+interface TurnStartedResponse {
+  type: "TURN_STARTED";
+  gameId: number;
+  roundNo: number;
+  participantId: number;
+  deadline: string;
+  /** 정답 힌트 차례에 10초 안에 열지 않아 차례를 넘긴 참가자. 그 외에는 null */
+  passedParticipantId: number | null;
+}
+
+/** 영화 스무고개 정답 힌트 공개. 라운드 시작 때 기본 힌트(revealedById null), 모든 단서가 열린 뒤 차례 참가자가 연다 */
+interface AnswerHintRevealedResponse {
+  type: "ANSWER_HINT_REVEALED";
+  gameId: number;
+  roundNo: number;
+  priority: AnswerHintPriority;
+  content: string;
+  /** 다음에 열 수 있는 우선순위. 더 열 힌트가 없으면 null */
+  nextPriority: AnswerHintPriority | null;
+  revealedById: number | null;
+  revealedAt: string;
+}
+
+/** 영화 스무고개 단서 선택. 내용은 revealAt에 CLUE_REVEALED로 온다. timedOut이면 시간이 지나 서버가 무작위로 골랐다 */
+interface ClueSelectedResponse {
+  type: "CLUE_SELECTED";
+  gameId: number;
+  roundNo: number;
+  clueType: ClueType;
+  participantId: number;
+  timedOut: boolean;
+  revealAt: string;
+}
+
+/** 영화 스무고개 단서 공개. order가 total이면 모든 단서가 열렸다 */
+interface ClueRevealedResponse {
+  type: "CLUE_REVEALED";
+  gameId: number;
+  roundNo: number;
+  clueType: ClueType;
+  content: string;
+  revealedById: number;
+  order: number;
+  total: number;
+  revealedAt: string;
 }
 
 interface GameFinishedResponse {
@@ -218,9 +270,18 @@ export class StompGameClient implements GameClient {
     this.client.publish({ destination: "/app/votes/approve", body: JSON.stringify({ voteType: vote.type, targetHintType: vote.targetHintType }) });
   }
 
-  // 스무고개 단서·오류 신고는 아직 서버에 없다. 서버 규격이 생기면 채운다.
-  pickClue(): void {}
-  openAnswerHint(): void {}
+  // 차례인지는 서버가 판정한다. 차례가 아니면 에러 큐로 알려준다.
+  pickClue(clueType: ClueType): void {
+    if (!this.state?.round || !this.client?.connected) return;
+    this.client.publish({ destination: "/app/games/clues/reveal", body: JSON.stringify({ clueType }) });
+  }
+
+  // 오류 신고는 아직 서버에 없다. 서버 규격이 생기면 채운다.
+  // 차례·공개 조건은 서버가 판정한다. 안 되면 에러 큐로 알려준다.
+  openAnswerHint(): void {
+    if (!this.state?.round || !this.client?.connected) return;
+    this.client.publish({ destination: "/app/games/answer-hints/reveal", body: "{}" });
+  }
   report(): void {}
 
   // 방 만들기·참가하기 공통: 보낸 뒤 /user/queue/room 응답(또는 에러 큐)을 기다린다.
@@ -316,6 +377,18 @@ export class StompGameClient implements GameClient {
       case "STILL_CUT_REVEALED":
         this.onStillCutRevealed(event);
         return;
+      case "TURN_STARTED":
+        this.onTurnStarted(event);
+        return;
+      case "CLUE_SELECTED":
+        this.onClueSelected(event);
+        return;
+      case "CLUE_REVEALED":
+        this.onClueRevealed(event);
+        return;
+      case "ANSWER_HINT_REVEALED":
+        this.onAnswerHintRevealed(event);
+        return;
       case "VOTE_UPDATED":
         this.onVoteUpdated(event);
         return;
@@ -378,6 +451,7 @@ export class StompGameClient implements GameClient {
       nextAnswerHint: null,
       clues: [],
       turn: null,
+      selectedClue: null,
       stillCut: null,
       audioSeconds: null,
       votes: [],
@@ -413,6 +487,8 @@ export class StompGameClient implements GameClient {
         ...round,
         status: "SOLVED",
         votes: [],
+        turn: null,
+        selectedClue: null,
         stillCut: round.stillCut ? { ...round.stillCut, nextAt: null } : null,
         result: {
           answer: event.answer,
@@ -473,6 +549,8 @@ export class StompGameClient implements GameClient {
         ...round,
         status: "SKIPPED",
         votes: [],
+        turn: null,
+        selectedClue: null,
         stillCut: round.stillCut ? { ...round.stillCut, nextAt: null } : null,
         result: {
           answer: event.answer,
@@ -505,6 +583,57 @@ export class StompGameClient implements GameClient {
         },
       },
     });
+  }
+
+  private onTurnStarted(event: TurnStartedResponse): void {
+    const round = this.state?.round;
+    if (!this.state || !round || round.roundNo !== event.roundNo || round.status !== "IN_PROGRESS") return;
+    if (event.passedParticipantId !== null) {
+      this.system(`${this.nameOf(event.passedParticipantId)}님이 10초 안에 열지 않아 차례가 넘어갔어요`);
+    }
+    this.setState({
+      ...this.state,
+      round: { ...round, turn: { participantId: String(event.participantId), deadline: Date.parse(event.deadline) } },
+    });
+  }
+
+  private onAnswerHintRevealed(event: AnswerHintRevealedResponse): void {
+    const round = this.state?.round;
+    if (!this.state || !round || round.roundNo !== event.roundNo || round.status !== "IN_PROGRESS") return;
+    const hint = { type: "ANSWER_HINT" as const, priority: event.priority, content: event.content };
+    // 다음 차례는 TURN_STARTED로 따로 온다. 그 전까지는 아무도 열 수 없다.
+    const turn = event.revealedById === null ? round.turn : null;
+    this.setState({ ...this.state, round: { ...round, hints: [...round.hints, hint], nextAnswerHint: event.nextPriority, turn } });
+    if (event.revealedById !== null) {
+      this.system(`${this.nameOf(event.revealedById)}님이 '${ANSWER_HINT_PRIORITY_LABEL[event.priority]}'을(를) 열었어요`);
+    }
+  }
+
+  private onClueRevealed(event: ClueRevealedResponse): void {
+    const round = this.state?.round;
+    if (!this.state || !round || round.roundNo !== event.roundNo || round.status !== "IN_PROGRESS") return;
+    const name = this.nameOf(event.revealedById);
+    const clues = [...round.clues, { type: event.clueType, content: event.content, revealedBy: name }];
+    const allRevealed = event.order >= event.total;
+    // 다음 차례는 TURN_STARTED로 따로 온다. 그 전까지는 아무도 고를 수 없다.
+    this.setState({ ...this.state, round: { ...round, clues, turn: null, selectedClue: null } });
+    this.system(`${name}님이 '${clueLabel(event.clueType)}' 단서를 열었어요`);
+    if (allRevealed) this.system(round.nextAnswerHint ? "모든 단서가 열렸어요 · 이제 차례대로 정답 힌트를 열 수 있어요" : "모든 단서가 열렸어요");
+  }
+
+  private onClueSelected(event: ClueSelectedResponse): void {
+    const round = this.state?.round;
+    if (!this.state || !round || round.roundNo !== event.roundNo || round.status !== "IN_PROGRESS") return;
+    const selectedClue = { type: event.clueType, participantId: String(event.participantId), revealAt: Date.parse(event.revealAt) };
+    this.setState({ ...this.state, round: { ...round, turn: null, selectedClue } });
+    const name = this.nameOf(event.participantId);
+    const label = clueLabel(event.clueType);
+    this.system(event.timedOut ? `${name}님이 10초 안에 고르지 않아 '${label}' 단서를 무작위로 골랐어요` : `${name}님이 '${label}' 단서를 골랐어요`);
+  }
+
+  private nameOf(participantId: number): string {
+    const participant = this.state?.participants.find((p) => p.id === String(participantId));
+    return participant ? displayName(participant) : "나간 참가자";
   }
 
   private onGameFinished(event: GameFinishedResponse): void {
@@ -562,6 +691,10 @@ export class StompGameClient implements GameClient {
   private guestName(nickname: string): string {
     return nickname.trim() || `손님${Math.floor(10 + Math.random() * 90)}`;
   }
+}
+
+function clueLabel(clueType: ClueType): string {
+  return CLUES.find(([type]) => type === clueType)?.[1] ?? clueType;
 }
 
 /** 서버가 보낸 점수로 바꾼다. 점수를 얻은 정답자는 강조 시각을 남긴다 */

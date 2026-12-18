@@ -35,7 +35,7 @@ public class RoomMemberReader {
     }
 
     /**
-     * 방에 접속 중인 참가자 ID. 투표 판정처럼 판정 시점의 인원이 필요할 때 방 락 안에서 쓴다.
+     * 방에 접속 중인 참가자 ID. 투표 판정, 스무고개 차례처럼 판정 시점의 인원이 필요할 때 방 락 안에서 쓴다.
      * 방이 닫혀 지워졌으면 비어 있다.
      */
     public List<Long> readParticipantIds(Long roomId) {
